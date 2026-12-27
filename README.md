@@ -41,3 +41,11 @@ Artifacts expire on 2027-01-01 UTC. Do not flash these development components.
 All three downloaded ZIPs passed independent SHA-256, binary hash, Mach-O header/type, and receipt/provenance checks on Ubuntu. [Verification evidence](../../actions/runs/52044610315/artifacts/17949542361).
 
 After supplying Ubuntu's missing iPXE emulator ROM dependency, the exact built kernel and minimal init produced the PID 1 banner and heartbeat on both Cortex-A55 and Cortex-A76 QEMU CPU models. The strict upstream framebuffer snapshot decoder nevertheless returned `incomplete_decode` (three unknown glyphs on each model); neither test is labeled PASS. No panic marker was observed in the decoded snapshot. [Receipt and logs](../../actions/runs/52047610973/artifacts/17950734564). [Further diagnostics](../../actions/runs/52048096284) are collecting serial text and framebuffer images without altering the kernel or relaxing the decoder gate.
+
+### 65-second QEMU follow-up and stopping point
+
+[Run 52048096284 evidence](../../actions/runs/52048096284/artifacts/17951062089): the exact same kernel and minimal init reached PID 1 on both emulated CPU models. Each decoded framebuffer shows 12 heartbeat occurrences and no panic marker. Cortex-A76 passed the unchanged strict upstream gate (zero unknown glyphs, exit 0). Cortex-A55 remained incomplete (three unknown glyphs in one network-initialization log line, exit 3). The serial output was empty; the framebuffer snapshot is not a complete boot trace. The overall matrix remains non-passing.
+
+**Real-device installation remains blocked.** No validated MindOne chainloader, device-specific reserved-memory/framebuffer inputs, stock Android restoration image, or local full iOS filesystem is available. The documented root filesystem preparation also requires local macOS disk-image/filesystem tooling. Do not substitute another phone's bootloader or use the QEMU ADT on hardware.
+
+**Development security limits:** the evaluated upstream kernel logs report permissive sandbox and integrity-policy stand-ins, static battery fallback, and an unlocked/no-passcode keystore. These are development bring-up components, not the security properties of a production iPhone. Do not use the experimental OS for personal accounts, sensitive data or daily cellular communication.
