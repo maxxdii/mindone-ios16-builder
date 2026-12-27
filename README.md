@@ -26,3 +26,12 @@ The [separate GPU workflow](../../actions/workflows/gpu.yml) builds the pinned u
 ## Remaining installation prerequisites
 
 A development kernel alone cannot boot this phone. The upstream port requires a compatible ARM64 chainloader accepting the SWEETXNU payload, device-specific reserved-memory and framebuffer information to generate the device tree, and a local, lawfully obtained iPhone10,3 iOS 16.7.16 (20H392) IPSW for the documented root filesystem recipe. Wi-Fi firmware is a separate local device input. None of these private/proprietary inputs are uploaded here. A known-good Android recovery and partition/slot restoration procedure are required before attempting any real device installation.
+
+## Verified development artifacts (2026-12-27 UTC)
+
+- [Kernel, symbols, receipt and licenses](../../actions/runs/52041331167/artifacts/17948558673), run 52041331167, success. Kernel is 17,262,192 bytes, plain ARM64 subtype 0, SHA-256 `0626046aac5944898889e80a7f83bd19a0da4a4146d5cc5472ce675d57bb192d`. All 114 applied patches include the 22 MindOne board patches.
+- [Minimal RAM init and boot-core objects](../../actions/runs/52041331167/artifacts/17947718498), same run.
+- [ARM64 VivaMTLDriver development bundle and corresponding source](../../actions/runs/52041337175/artifacts/17948791194), run 52041337175, success. Driver is 14,931,920 bytes; SHA-256 `963feed04478873973e812dd2699fffe5ee11ccd099a87e83594e5fa3a895682`. Host/mock and Valhall descriptor checks passed, not tested on actual hardware.
+- [Independent ZIP/receipt verification and QEMU run](../../actions/runs/52044610315), started. QEMU is only an emulated generic ARM64 boot smoke test and does not validate MindOne's actual display, USB, storage, touch, cellular or GPU.
+
+Artifacts expire on 2027-01-01 UTC. Do not flash these development components.
