@@ -99,13 +99,17 @@ jobs:
         run: |
           cd out/xnu-kernel/mindone-wave2
           python - <<'PY'
-          import json, pathlib
+          import hashlib, json, pathlib
           r = json.loads(pathlib.Path("receipt.json").read_text())
           assert r["patch_set"] == "mindone-wave2"
           assert sum(p["source"]=="ios-mindone" for p in r["applied_patches"]) == 22
           assert r["kernel"]["architecture"]=="arm64" and r["kernel"]["cpusubtype"]==0
+          assert hashlib.sha256(pathlib.Path("kernel.development.mindone").read_bytes()).hexdigest() == r["kernel"]["sha256"]
+          assert any(p["name"]=="02-mindone-usb-musb-tphy2.patch" and p["sha256"]=="8250c66b60a65af006f85b11fdb2971b37b19e8f1d584a999fe2261d548d3d72" for p in r["applied_patches"])
+          if r["unstripped_sha256"]:
+              assert hashlib.sha256(pathlib.Path("kernel.development.mindone.unstripped").read_bytes()).hexdigest() == r["unstripped_sha256"]
           PY
-          lipo -verify_arch arm64 kernel.development.mindone
+          test "$(lipo -archs kernel.development.mindone)" = arm64
           shasum -a 256 kernel.development.mindone > SHA256SUMS
           echo "$SOURCE_REV" > upstream-commit.txt
           echo 'MindOne ARM64 kernel verified with all 22 board patches. Development component only. Do not flash.' >> "$GITHUB_STEP_SUMMARY"
@@ -117,6 +121,7 @@ jobs:
           retention-days: 5
           path: |
             port/ios16/out/xnu-kernel/mindone-wave2/kernel.development.mindone
+            port/ios16/out/xnu-kernel/mindone-wave2/kernel.development.mindone.unstripped
             port/ios16/out/xnu-kernel/mindone-wave2/receipt.json
             port/ios16/out/xnu-kernel/mindone-wave2/SHA256SUMS
             port/ios16/out/xnu-kernel/mindone-wave2/upstream-commit.txt
