@@ -7,7 +7,7 @@ on:
 permissions: {}
 concurrency:
   group: mindone-gpu
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   gpu:
     runs-on: macos-15
@@ -75,8 +75,20 @@ jobs:
           git -C "$SRC/mesa/src" rev-parse HEAD > "$EXPORT/mesa-revision.txt"
           git -C "$SRC/mesa/src" diff --binary HEAD > "$EXPORT/mesa-applied.patch"
           git -C "$SRC/mesa/src" archive --format=tar.gz --prefix=mesa/ HEAD > "$EXPORT/mesa-source.tar.gz"
-          # The source archive was verified against the port lock. Include it and the build wrapper.
-          cp .cache/archives/viva-gpu-4f7836533c286c76c003c371dee40e87e6daa345.tar.gz "$EXPORT/viva-gpu-source.tar.gz"
+          # Export corresponding source with the same third-party exclusion as the build.
+          python - <<'PY'
+          import pathlib,tarfile,sources
+          root,_=sources.source_root("viva-gpu")
+          with tarfile.open("out/gpu-export/viva-gpu-source.tar.gz","w:gz") as archive:
+              def keep(info):
+                  parts=pathlib.PurePosixPath(info.name).parts
+                  if any("moraea-glass" in part for part in parts): return None
+                  if any(parts[i:i+3]==("shim","tests","glass") for i in range(len(parts)-2)): return None
+                  return info
+              archive.add(root,arcname="viva-gpu",filter=keep)
+          with tarfile.open("out/gpu-export/viva-gpu-source.tar.gz") as archive:
+              assert not any("moraea-glass" in n or "/shim/tests/glass" in n for n in archive.getnames())
+          PY
           cp viva_gpu_build.py upstream.lock.json "$EXPORT/"
           git -C .. rev-parse HEAD > "$EXPORT/port-revision.txt"
           lipo -verify_arch arm64 "$EXPORT/VivaMTLDriver.bundle/VivaMTLDriver"
