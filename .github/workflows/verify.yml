@@ -100,7 +100,8 @@ jobs:
       - name: Install QEMU and LLVM tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qemu-system-arm llvm
+          sudo apt-get install -y --no-install-recommends qemu-system-arm llvm ipxe-qemu
+          test -r /usr/lib/ipxe/qemu/efi-virtio.rom
           qemu-system-aarch64 --version
           llvm-nm --version
       - name: Boot exact kernel in QEMU
@@ -118,5 +119,7 @@ jobs:
             port/ios16/out/qemu-xnu/receipt.json
             port/ios16/out/qemu-xnu/*/result.json
             port/ios16/out/qemu-xnu/*/fb.txt
+            port/ios16/out/qemu-xnu/*/qemu.log
+            port/ios16/out/qemu-xnu/*/regs.txt
           if-no-files-found: warn
           retention-days: 5
