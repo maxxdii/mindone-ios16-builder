@@ -1,0 +1,122 @@
+name: Verify exact MindOne artifacts and QEMU
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify.yml']
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: mindone-artifact-verification
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SOURCE_REV: 774d41742afde2bcc0f6ed4069673a59c31d627a
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Download exact successful build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p inputs
+          for pair in 17947718498:init 17948558673:kernel 17948791194:gpu; do
+            id="${pair%:*}"; name="${pair#*:}"
+            curl --fail --silent --show-error --location --retry 2 --max-time 180 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/maxxdii/mindone-ios16-builder/actions/artifacts/$id/zip" -o "inputs/$name.zip"
+          done
+          cd inputs
+          cat <<'EOF' | sha256sum --check
+          a8bf1f905a185823ca8a76870349e6aab9dec5a8148e89c0f1aa8f276a69d94c  init.zip
+          8a2f465184cc40792462b782ffe4d0c0656602c0281dd24c3c79611657562213  kernel.zip
+          4ab0bca74b73771246135edd7fc291e780e57b53beca9629386bb912429db1d4  gpu.zip
+          EOF
+      - name: Independently verify artifact entries and provenance
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,pathlib,struct,tarfile,zipfile
+          P=pathlib.Path("inputs")
+          def digest(b):return hashlib.sha256(b).hexdigest()
+          def header(b):
+              magic,cpu,subtype,kind=struct.unpack_from("<IIII",b)
+              assert magic==0xfeedfacf and cpu==0x0100000c and subtype==0
+              return kind
+          def open_zip(name):
+              z=zipfile.ZipFile(P/f"{name}.zip")
+              names=z.namelist()
+              assert len(names)==len(set(names)) and all(not pathlib.PurePosixPath(n).is_absolute() and ".." not in pathlib.PurePosixPath(n).parts and not ((i.external_attr>>16)&0o170000)==0o120000 for n,i in zip(names,z.infolist()))
+              assert z.testzip() is None
+              return z
+          def unique(z,suffix):
+              match=[n for n in z.namelist() if n==suffix or n.endswith("/"+suffix)]
+              assert len(match)==1,match
+              return z.read(match[0])
+          init=open_zip("init")
+          k=open_zip("kernel")
+          g=open_zip("gpu")
+          ram=unique(init,"init.macho")
+          kernel=unique(k,"kernel.development.mindone")
+          sym=unique(k,"kernel.development.mindone.unstripped")
+          kr=json.loads(unique(k,"receipt.json"))
+          gr=json.loads(unique(g,"receipt.json"))
+          driver=g.read("VivaMTLDriver.bundle/VivaMTLDriver")
+          assert digest(ram)=="f5de3714ff95e6a3b9ece30723f677de0f3f74ec5eb985a00c5ae872f0ac9bf1"
+          assert digest(kernel)==kr["kernel"]["sha256"]=="0626046aac5944898889e80a7f83bd19a0da4a4146d5cc5472ce675d57bb192d"
+          assert digest(sym)==kr["unstripped_sha256"]=="3d3796397950810694b10f57453dbbc8c4296c32b57f0c49dec5d89f4fbd7323"
+          assert digest(driver)==gr["ios_bundle"]["binary_sha256"]=="963feed04478873973e812dd2699fffe5ee11ccd099a87e83594e5fa3a895682"
+          assert header(ram)==2 and header(kernel)==2 and header(sym)==2 and header(driver)==8
+          assert kr["patch_set"]=="mindone-wave2" and kr["applied_patch_count"]==114
+          assert sum(p["source"]=="ios-mindone" for p in kr["applied_patches"])==22
+          assert any(p["name"]=="02-mindone-usb-musb-tphy2.patch" and p["sha256"]=="8250c66b60a65af006f85b11fdb2971b37b19e8f1d584a999fe2261d548d3d72" for p in kr["applied_patches"])
+          assert not kr["hardware_tested"] and not gr["hardware_tested"]
+          assert gr["all_passed"] and gr["moraea_glass_excluded"]
+          assert "LICENSE" in g.namelist() and "NOTICE" in g.namelist()
+          for n in ("viva-gpu-source.tar.gz","mesa-source.tar.gz"):
+              assert n in g.namelist()
+          import io
+          with tarfile.open(fileobj=io.BytesIO(g.read("viva-gpu-source.tar.gz")),mode="r:gz") as t:
+              assert not any("moraea-glass" in n or "/shim/tests/glass" in n for n in t.getnames())
+          for name,data in [("init.macho",ram),("kernel.development.mindone",kernel),("kernel.development.mindone.unstripped",sym)]:
+              (P/name).write_bytes(data)
+          record={"artifact_ids":[17947718498,17948558673,17948791194],"kernel_sha256":digest(kernel),"kernel_bytes":len(kernel),"gpu_sha256":digest(driver),"gpu_bytes":len(driver),"init_sha256":digest(ram),"patched_count":114,"board_patch_count":22,"mach_o_header_verified":True,"hardware_tested":False}
+          P.joinpath("verification.json").write_text(json.dumps(record,indent=2)+"\n")
+          print(json.dumps(record,indent=2))
+          PY
+      - name: Fetch independently pinned public QEMU test harness
+        run: |
+          git init -q port
+          git -C port fetch --no-tags --depth=1 https://github.com/iasnezhkov/xnu-mindone.git "$SOURCE_REV"
+          git -C port checkout -q --detach FETCH_HEAD
+          cd port/ios16
+          python3 - <<'PY'
+          import sources
+          root,receipt=sources.source_root("ios-viva",fetch=True)
+          assert receipt["revision"]=="c92006876896defce18ce5a22868e432aec6ebe1"
+          print(receipt)
+          PY
+      - name: Install QEMU and LLVM tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-arm llvm
+          qemu-system-aarch64 --version
+          llvm-nm --version
+      - name: Boot exact kernel in QEMU
+        run: |
+          ROOT="$PWD"
+          cd port/ios16
+          python3 qemu_xnu.py --kernel "$ROOT/inputs/kernel.development.mindone" --unstripped "$ROOT/inputs/kernel.development.mindone.unstripped" --ramdisk "$ROOT/inputs/init.macho" --secs 50
+      - name: Preserve artifact check and emulator evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mindone-exact-build-verification
+          path: |
+            inputs/verification.json
+            port/ios16/out/qemu-xnu/receipt.json
+            port/ios16/out/qemu-xnu/*/result.json
+            port/ios16/out/qemu-xnu/*/fb.txt
+          if-no-files-found: warn
+          retention-days: 5
