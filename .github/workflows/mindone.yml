@@ -75,6 +75,22 @@ jobs:
             port/ios16/NOTICE
       - name: Bootstrap XNU tools
         run: python xnu_build.py toolchain
+      - name: Reconcile stale MindOne USB patch context
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from hashlib import sha256
+          p = Path("patches/02-mindone-usb-musb-tphy2.patch")
+          data = p.read_bytes()
+          assert sha256(data).hexdigest() == "db854d561c40e89b026874261cf181c16b0d81e26b18cf551c31fc905f295412"
+          old = "@@ -869,7 +874,9 @@\n \tinittodr(0);\n \n #if defined(ARM64_BOARD_CONFIG_SWEET)\n+\textern void viva_usb_probe(void);\n \textern void sweet_ufs_early_probe(void);\n+\tviva_usb_probe();\n \tsweet_ufs_early_probe();\n #endif\n \n".encode()
+          new = "@@ -868,6 +873,13 @@\n \tbsd_init_kprintf(\"calling inittodr\\n\");\n \tinittodr(0);\n \n+#if defined(ARM64_BOARD_CONFIG_SWEET)\n+\textern void viva_usb_probe(void);\n+\textern void sweet_ufs_early_probe(void);\n+\tviva_usb_probe();\n+\tsweet_ufs_early_probe();\n+#endif\n+\n \t/* Mount the root file system. */\n \twhile (TRUE) {\n \t\tint err;\n".encode()
+          assert data.count(old) == 1
+          fixed = data.replace(old, new)
+          assert sha256(fixed).hexdigest() == "8250c66b60a65af006f85b11fdb2971b37b19e8f1d584a999fe2261d548d3d72"
+          p.write_bytes(fixed)
+          print("Rebased USB/early UFS init hunk; all 22 board patches remain required.")
+          PY
       - name: Compile XNU 8796 with MindOne device patches
         run: |
           df -h .
