@@ -35,3 +35,9 @@ A development kernel alone cannot boot this phone. The upstream port requires a 
 - [Independent ZIP/receipt verification and QEMU run](../../actions/runs/52044610315), started. QEMU is only an emulated generic ARM64 boot smoke test and does not validate MindOne's actual display, USB, storage, touch, cellular or GPU.
 
 Artifacts expire on 2027-01-01 UTC. Do not flash these development components.
+
+### Exact-artifact verification update
+
+All three downloaded ZIPs passed independent SHA-256, binary hash, Mach-O header/type, and receipt/provenance checks on Ubuntu. [Verification evidence](../../actions/runs/52044610315/artifacts/17949542361).
+
+After supplying Ubuntu's missing iPXE emulator ROM dependency, the exact built kernel and minimal init produced the PID 1 banner and heartbeat on both Cortex-A55 and Cortex-A76 QEMU CPU models. The strict upstream framebuffer snapshot decoder nevertheless returned `incomplete_decode` (three unknown glyphs on each model); neither test is labeled PASS. No panic marker was observed in the decoded snapshot. [Receipt and logs](../../actions/runs/52047610973/artifacts/17950734564). [Further diagnostics](../../actions/runs/52048096284) are collecting serial text and framebuffer images without altering the kernel or relaxing the decoder gate.
