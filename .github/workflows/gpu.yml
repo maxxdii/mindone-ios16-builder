@@ -91,7 +91,7 @@ jobs:
           PY
           cp viva_gpu_build.py upstream.lock.json "$EXPORT/"
           git -C .. rev-parse HEAD > "$EXPORT/port-revision.txt"
-          lipo -verify_arch arm64 "$EXPORT/VivaMTLDriver.bundle/VivaMTLDriver"
+          test "$(lipo -archs "$EXPORT/VivaMTLDriver.bundle/VivaMTLDriver")" = arm64
           shasum -a 256 "$EXPORT/VivaMTLDriver.bundle/VivaMTLDriver" > "$EXPORT/SHA256SUMS"
       - name: Upload verified development bundle and corresponding source
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
