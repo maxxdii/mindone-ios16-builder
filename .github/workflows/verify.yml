@@ -108,7 +108,27 @@ jobs:
         run: |
           ROOT="$PWD"
           cd port/ios16
-          python3 qemu_xnu.py --kernel "$ROOT/inputs/kernel.development.mindone" --unstripped "$ROOT/inputs/kernel.development.mindone.unstripped" --ramdisk "$ROOT/inputs/init.macho" --secs 50
+          python3 qemu_xnu.py --kernel "$ROOT/inputs/kernel.development.mindone" --unstripped "$ROOT/inputs/kernel.development.mindone.unstripped" --ramdisk "$ROOT/inputs/init.macho" --secs 65
+      - name: Report independent serial and framebuffer observations
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,pathlib,hashlib
+          root=pathlib.Path("port/ios16/out/qemu-xnu")
+          for cpu in ("cortex-a55","cortex-a76"):
+              d=root/cpu
+              if not d.exists(): continue
+              result=json.loads((d/"result.json").read_text())
+              print(cpu,result)
+              for name in ("serial.txt","fb.txt"):
+                  p=d/name
+                  if not p.exists(): continue
+                  raw=p.read_bytes()
+                  text=raw.decode("utf-8","replace")
+                  print(name,len(raw),hashlib.sha256(raw).hexdigest())
+                  print("pid1 =", "*** SWEET userspace: init running as PID 1 ***" in text, "heartbeat count =", text.count("SWEET init: still alive"), "panic marker =", "panic(cpu " in text or "SWEET EARLY PANIC:" in text)
+                  print("\\n".join(text.splitlines()[-100:]))
+          PY
       - name: Preserve artifact check and emulator evidence even on failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -121,5 +141,7 @@ jobs:
             port/ios16/out/qemu-xnu/*/fb.txt
             port/ios16/out/qemu-xnu/*/qemu.log
             port/ios16/out/qemu-xnu/*/regs.txt
+            port/ios16/out/qemu-xnu/*/serial.txt
+            port/ios16/out/qemu-xnu/*/fb.png
           if-no-files-found: warn
           retention-days: 5
