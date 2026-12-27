@@ -1,0 +1,95 @@
+name: MindOne open-source GPU driver
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/gpu.yml']
+permissions: {}
+concurrency:
+  group: mindone-gpu
+  cancel-in-progress: false
+jobs:
+  gpu:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      SOURCE_REV: 774d41742afde2bcc0f6ed4069673a59c31d627a
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: port/ios16
+    steps:
+      - name: Fetch pinned public port
+        working-directory: .
+        run: |
+          git init -q port
+          git -C port fetch --no-tags --depth=1 https://github.com/iasnezhkov/xnu-mindone.git "$SOURCE_REV"
+          git -C port checkout -q --detach FETCH_HEAD
+          test "$(git -C port rev-parse HEAD)" = "$SOURCE_REV"
+          df -h .
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Check pinned GPU source
+        run: |
+          python prepare.py public-check
+          python - <<'PY'
+          import sources
+          root, receipt = sources.source_root("viva-gpu", fetch=True)
+          assert receipt["revision"] == "4f7836533c286c76c003c371dee40e87e6daa345"
+          print(receipt)
+          PY
+      - name: Install public build dependencies
+        run: |
+          for tool in llvm spirv-llvm-translator spirv-tools zstd pkgconf ccache; do
+            if ! brew list --versions "$tool" | grep -q .; then brew install "$tool"; fi
+          done
+          "$(brew --prefix llvm)/bin/llvm-config" --version
+          df -h .
+      - name: Build and validate separate GPU userspace bundle
+        run: python viva_gpu_build.py --jobs 3
+      - name: Verify bundle and collect corresponding open source
+        run: |
+          python - <<'PY'
+          import hashlib,json,pathlib,shutil
+          root=pathlib.Path("out/viva-gpu-work")
+          rec=json.loads((root/"receipt.json").read_text())
+          assert rec["all_passed"] and rec["moraea_glass_excluded"]
+          assert rec["ios_bundle"]["lipo"]=="arm64"
+          bundle=root/"repo/ios/out/VivaMTLDriver.bundle"
+          assert hashlib.sha256((bundle/"VivaMTLDriver").read_bytes()).hexdigest()==rec["ios_bundle"]["binary_sha256"]
+          export=pathlib.Path("out/gpu-export")
+          export.mkdir()
+          shutil.copytree(bundle,export/bundle.name)
+          for f in ("LICENSE","NOTICE"):
+              shutil.copy2(root/"repo"/f,export/f)
+          shutil.copy2(root/"receipt.json",export/"receipt.json")
+          PY
+          SRC=out/viva-gpu-work/repo
+          EXPORT=out/gpu-export
+          git -C "$SRC/mesa/src" rev-parse HEAD > "$EXPORT/mesa-revision.txt"
+          git -C "$SRC/mesa/src" diff --binary HEAD > "$EXPORT/mesa-applied.patch"
+          git -C "$SRC/mesa/src" archive --format=tar.gz --prefix=mesa/ HEAD > "$EXPORT/mesa-source.tar.gz"
+          # The source archive was verified against the port lock. Include it and the build wrapper.
+          cp .cache/archives/viva-gpu-4f7836533c286c76c003c371dee40e87e6daa345.tar.gz "$EXPORT/viva-gpu-source.tar.gz"
+          cp viva_gpu_build.py upstream.lock.json "$EXPORT/"
+          git -C .. rev-parse HEAD > "$EXPORT/port-revision.txt"
+          lipo -verify_arch arm64 "$EXPORT/VivaMTLDriver.bundle/VivaMTLDriver"
+          shasum -a 256 "$EXPORT/VivaMTLDriver.bundle/VivaMTLDriver" > "$EXPORT/SHA256SUMS"
+      - name: Upload verified development bundle and corresponding source
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mindone-viva-gpu-development
+          path: port/ios16/out/gpu-export/
+          if-no-files-found: error
+          retention-days: 5
+      - name: Collect failure evidence
+        if: failure()
+        run: |
+          df -h .
+          find out/viva-gpu-work/logs -name '*.log' -type f -exec tail -n 50 {} + 2>/dev/null | tail -n 180 || true
